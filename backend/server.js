@@ -11,6 +11,7 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET || 'beauty_plus_secret_key_2024';
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY || '';
 const DB_DIR = path.join(__dirname, 'data');
 const DEFAULT_ALLOWED_ORIGINS = [
   'http://localhost:3000',
@@ -64,6 +65,17 @@ function authMiddleware(req, res, next) {
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
   }
+}
+
+function adminMiddleware(req, res, next) {
+  const apiKey = req.headers['x-admin-key'];
+  if (!ADMIN_API_KEY) {
+    return res.status(503).json({ error: 'ADMIN_API_KEY is not configured on the server' });
+  }
+  if (!apiKey || apiKey !== ADMIN_API_KEY) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  next();
 }
 
 // ─── AUTH ROUTES ──────────────────────────────────────────────────────────────
@@ -137,6 +149,17 @@ app.put('/api/auth/profile', authMiddleware, async (req, res) => {
     if (!name) return res.status(400).json({ error: 'Name required' });
     await usersDB.update({ _id: req.user.id }, { $set: { name, avatar: name.charAt(0).toUpperCase() } });
     res.json({ message: 'Profile updated' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ADMIN: LIST USERS
+app.get('/api/admin/users', adminMiddleware, async (req, res) => {
+  try {
+    const users = await usersDB.find({}).sort({ createdAt: -1 });
+    const sanitizedUsers = users.map(({ password, ...user }) => user);
+    res.json({ total: sanitizedUsers.length, users: sanitizedUsers });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
